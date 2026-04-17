@@ -17,8 +17,8 @@ const statusMessage = document.getElementById('status-message');
 const summaryText = document.getElementById('summary-text');
 
 // Expresión Regular para buscar resoluciones
-// Busca variaciones como "RESOLUCIÓN No 1116-2026/CESD-INDECOPI", "RESOLUCION N° 123-2023/CSD-INDECOPI", etc.
-const regexResolucion = /RESOLUCI[OÓ]N\s+(?:N[o0O°ro]*\.?)?\s*(\d+)\s*-\s*(\d{4})\s*\/\s*(CESD|CSD|DSD)\s*-\s*INDECOPI/i;
+// Busca variaciones como "RESOLUCIÓN No 1116-2026/CESD-INDECOPI", "RESOLUCION N° 123-2023/CSD-INDECOPI", y diferentes guiones
+const regexResolucion = /RESOLUCI[OÓ0]N\s*(?:N[o0O°ºro]*\.?\s*)?(\d+)\s*[-–—_]\s*(\d{4})\s*[\/\|\\]\s*(CESD|CSD|DSD)\s*[-–—_]\s*INDECOPI/i;
 
 // Set up pdf.js worker
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
@@ -28,15 +28,23 @@ let selectedFiles = [];
 // Event Listeners
 pdfInput.addEventListener('change', (e) => {
     const files = Array.from(e.target.files);
-    // Filtrar solo los que contienen "signed" (sin distinguir mayúsculas/minúsculas)
-    selectedFiles = files.filter(f => f.name.toLowerCase().includes('signed') && f.type === 'application/pdf');
+    
+    // Primero filtramos todos los que sean PDF, ya sea por MIME type o por extensión (por si Windows falla)
+    const allPdfs = files.filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+    
+    // Luego filtramos los que contienen "signed"
+    selectedFiles = allPdfs.filter(f => f.name.toLowerCase().includes('signed'));
     
     if (selectedFiles.length > 0) {
         fileCountLabel.textContent = `${selectedFiles.length} archivos válidos seleccionados (contienen "signed").`;
         fileCountLabel.style.color = 'var(--success)';
         processBtn.disabled = false;
     } else {
-        fileCountLabel.textContent = 'Ningún archivo válido encontrado. Asegúrate de añadir PDFs con "signed" en el nombre.';
+        if (allPdfs.length > 0) {
+            fileCountLabel.textContent = `Se detectaron ${allPdfs.length} PDF(s), pero el nombre no contiene la palabra "signed" (requerido).`;
+        } else {
+            fileCountLabel.textContent = 'Ningún archivo válido encontrado. Asegúrate de añadir PDFs con "signed" en el nombre.';
+        }
         fileCountLabel.style.color = 'var(--danger)';
         processBtn.disabled = true;
     }
@@ -86,12 +94,14 @@ async function processFiles() {
     // Reiniciar datos
     processedFiles = { CESD: [], CSD: [], DSD: [] };
     let successCount = 0;
-    
+    let lastExtractedText = '';
+
     for (let i = 0; i < selectedFiles.length; i++) {
         const file = selectedFiles[i];
         loaderText.textContent = `Procesando: ${file.name} (${i + 1}/${selectedFiles.length})`;
         
         const extractedText = await extractTextFromPDF(file);
+        lastExtractedText = extractedText;
         const match = extractedText.match(regexResolucion);
         
         if (match) {
@@ -117,7 +127,10 @@ async function processFiles() {
     processBtn.disabled = false;
     
     if (successCount === 0) {
-        showMessage('No se detectó el formato de resolución en los PDFs.', 'error');
+        let sample = lastExtractedText.replace(/\s+/g, ' ').substring(0, 150);
+        showMessage(`No se detectó el formato. Texto leído: "${sample}..."`, 'error');
+        // Para debugging en consola:
+        console.log("Texto completo del último PDF:", lastExtractedText);
         return;
     }
     
